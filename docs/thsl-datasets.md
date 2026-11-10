@@ -16,6 +16,29 @@ Re-check licences before using any data in the final thesis.
 | 7 | Thai Sign Language Database, NADT (th-sl.com) | — | ~8,086 words (second-hand) | © NADT; terms forbid bots/data collection | **ask permission** | Dictionary videos, only with written permission |
 | 8 | Ratchasuda College, Mahidol University | — | — | — | institutional contact | Same university; already verified the Thai2ThSL rules — best route to record more signers |
 
+## Everything downloaded for this project (cite these)
+
+All files are stored locally under `backend/datasets/` (gitignored, never
+committed). Cite every row with the BibTeX entry named in the last column.
+
+| Downloaded | Source URL | Files | Size | Licence | Used for | BibTeX key |
+|---|---|---|---|---|---|---|
+| 10 Nov 2026 | https://huggingface.co/datasets/Namonpas/thai-sign-language-tsl51 | `metadata/` (all CSVs) | 18 MB | CC BY-NC-SA 4.0 | labels for all TSL-51 files | `viriyaroj2026tsl51` |
+| 10 Nov 2026 | same | `videos/user_sign/` (547 single-sign MP4s) | 290 MB | CC BY-NC-SA 4.0 | word-level test (`eval_tsl51.py`) | `viriyaroj2026tsl51` |
+| 10 Nov 2026 | same | `videos/user_sentence/` (252 sentence MP4s) | 363 MB | CC BY-NC-SA 4.0 | sentence test (`eval_tsl51_sentences.py`) | `viriyaroj2026tsl51` |
+| 10 Nov 2026 | same | `landmarks/expert_primary_02.zip`, `landmarks/expert_primary_03.zip` (2 interpreters, MediaPipe landmarks) | 1.1 GB | CC BY-NC-SA 4.0 | training the sign-similarity model | `viriyaroj2026tsl51` |
+
+Not downloaded on purpose: `landmarks/expert_scraped.zip` (clips scraped from
+th-sl.com, the Royal Society and TTRS dictionaries; the dataset card warns
+about copyright) and the Kaggle multi-signer set (decision of 10 Nov 2026).
+
+Data already in the repository before this work (e-TSL videos and poses,
+the Thai↔ThSL corpus `fair_newmm.csv`) is cited as in the project proposal.
+
+Licence note: CC BY-NC-SA 4.0 requires attribution, non-commercial use only,
+and the same licence for anything derived from the data (for example a model
+trained on it) if it is shared.
+
 ---
 
 ## 1. e-TSL dictionary videos (current data)
@@ -63,10 +86,11 @@ Re-check licences before using any data in the final thesis.
 
 ### How TSL-51 is used in this project
 
-- Downloaded locally (gitignored) on 10 Nov 2026: `videos/user_sign/` (547 MP4,
-  290 MB) and `metadata/` (18 MB) into `backend/datasets/tsl51/`.
-- Used **for evaluation only** (decision of 10 Nov 2026): it is never added to
-  the recognizer's templates. The "teach mode" experiment uses the dataset's
+- Downloaded files: see "Everything downloaded for this project" above.
+- First decision (10 Nov 2026): evaluation only. Updated the same day: the
+  expert (interpreter) landmarks may also be used for **training**; the
+  user-recorded videos stay the test set, so test signers are never trained
+  on. The "teach mode" experiment uses the dataset's
   `calib` clips as simulated personal examples and its `test` clips for
   scoring (`backend/eval_tsl51.py`).
 - Results (all 2,058 e-TSL signs possible; 44 shared words; 329 test clips):
