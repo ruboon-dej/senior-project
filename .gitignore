@@ -46,3 +46,8 @@ models-datasets.tar
 .venvs/
 backend/logs/
 backend/models/
+# ThSL -> Thai local data
+backend/words/
+backend/test_clips/
+backend/personal_signs/
+frontend/public/mediapipe/

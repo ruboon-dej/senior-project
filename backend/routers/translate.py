@@ -1,14 +1,34 @@
+import json
 import os
 import shutil
+import tempfile
 import threading
+import time
 import uuid
+from contextlib import contextmanager
+from typing import Iterator, List, Optional
+from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Request, UploadFile, File
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from pythainlp import word_tokenize
 from models.schemas import (
+    RecognizedSign,
+    PersonalSignResponse,
+    SignCandidate,
+    SignEntry,
+    TestClipResponse,
     ThaiToThSLRequest,
     ThaiToThSLResponse,
     ThSLToThaiResponse,
+)
+from thsl2thai import (
+    TEST_CLIPS_DIR,
+    VideoError,
+    add_personal_example,
+    delete_personal_examples,
+    personal_counts,
+    recognize_video,
+    sign_info,
 )
 from thai2thsl import lookup, pose_sequence, find_unknown_words
 from pronouns import normalize_pronouns, unsupported_pronouns
@@ -102,11 +122,148 @@ def thai_to_thsl(payload: ThaiToThSLRequest, request: Request) -> ThaiToThSLResp
     )
 
 
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+LOW_CONFIDENCE = 0.5
+VIDEO_SUFFIXES = {".webm", ".mp4", ".mov"}
+
+
+@contextmanager
+def saved_upload(video: UploadFile) -> Iterator[str]:
+    """Stream an uploaded video to a temp file (size-checked); delete it afterwards."""
+    suffix = os.path.splitext(video.filename or "")[1].lower()
+    if suffix not in VIDEO_SUFFIXES:
+        suffix = ".webm"
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+        tmp_path = tmp.name
+        size = 0
+        while chunk := video.file.read(1024 * 1024):
+            size += len(chunk)
+            if size > MAX_UPLOAD_BYTES:
+                break
+            tmp.write(chunk)
+    try:
+        if size > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="ไฟล์วิดีโอใหญ่เกิน 50 MB")
+        if size == 0:
+            raise HTTPException(status_code=400, detail="ไม่ได้รับไฟล์วิดีโอ")
+        yield tmp_path
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
+
+def reference_url(request: Request, gloss: str) -> Optional[str]:
+    video = sign_info()[gloss].video
+    if not video:
+        return None
+    return str(request.base_url).rstrip("/") + "/reference/" + quote(video)
+
+
+# Plain `def`: recognition is CPU-bound, so FastAPI runs it in a worker thread.
 @router.post("/thsl-to-thai", response_model=ThSLToThaiResponse)
-async def thsl_to_thai(video: UploadFile = File(...)) -> ThSLToThaiResponse:
-    _ = await video.read()
+def thsl_to_thai(request: Request, video: UploadFile = File(...)) -> ThSLToThaiResponse:
+    with saved_upload(video) as tmp_path:
+        try:
+            segments, frames = recognize_video(tmp_path)
+        except VideoError as err:
+            raise HTTPException(status_code=422, detail=str(err))
+
+    if not segments:
+        raise HTTPException(
+            status_code=422,
+            detail="ไม่พบท่ามือในวิดีโอ กรุณายกมือขึ้นทำท่าให้อยู่ในกล้อง",
+        )
+
+    signs = []
+    warnings = []
+    for seg in segments:
+        best = seg.candidates[0]
+        signs.append(RecognizedSign(
+            startSec=round(seg.start_s, 2),
+            endSec=round(seg.end_s, 2),
+            gloss=best.gloss,
+            text=best.text,
+            score=round(best.score, 3),
+            candidates=[
+                SignCandidate(
+                    gloss=c.gloss,
+                    text=c.text,
+                    score=round(c.score, 3),
+                    meaning=sign_info()[c.gloss].meaning,
+                    referenceUrl=reference_url(request, c.gloss),
+                    personal=c.personal,
+                )
+                for c in seg.candidates
+            ],
+        ))
+        if best.score < LOW_CONFIDENCE:
+            warnings.append(
+                f"ไม่แน่ใจท่าที่ {len(signs)} ({seg.start_s:.1f}-{seg.end_s:.1f} วินาที): "
+                + " / ".join(c.text for c in seg.candidates[:3])
+            )
 
     return ThSLToThaiResponse(
-        text="ตัวอย่างข้อความที่แปลได้ (mock)",
-        confidence=0.87,
+        # Recognized words in signing order; ThSL grammar is not reordered yet.
+        text="".join(s.text for s in signs),
+        confidence=round(sum(s.score for s in signs) / len(signs), 3),
+        glosses=[s.gloss for s in signs],
+        signs=signs,
+        framesProcessed=frames,
+        warnings=warnings,
     )
+
+
+@router.get("/signs", response_model=List[SignEntry])
+def list_signs(request: Request) -> List[SignEntry]:
+    """Every recognizable dictionary sign, with how many personal examples it has."""
+    counts = personal_counts()
+    return [
+        SignEntry(
+            gloss=gloss,
+            text=info.thai,
+            english=info.english,
+            meaning=info.meaning,
+            referenceUrl=reference_url(request, gloss),
+            personalCount=counts.get(gloss, 0),
+        )
+        for gloss, info in sorted(sign_info().items(), key=lambda kv: (kv[1].thai, kv[0]))
+    ]
+
+
+@router.post("/thsl-to-thai/personal-signs", response_model=PersonalSignResponse)
+def teach_sign(video: UploadFile = File(...), gloss: str = Form(...)) -> PersonalSignResponse:
+    """Teach mode: store a recording of one sign as the user's own example."""
+    if gloss not in sign_info():
+        raise HTTPException(status_code=404, detail=f"ไม่พบท่า {gloss} ในพจนานุกรม")
+    with saved_upload(video) as tmp_path:
+        try:
+            count = add_personal_example(tmp_path, gloss)
+        except VideoError as err:
+            raise HTTPException(status_code=422, detail=str(err))
+    return PersonalSignResponse(gloss=gloss, count=count)
+
+
+@router.delete("/thsl-to-thai/personal-signs/{gloss}", response_model=PersonalSignResponse)
+def forget_sign(gloss: str) -> PersonalSignResponse:
+    """Delete all personal examples of one sign."""
+    if gloss not in sign_info():
+        raise HTTPException(status_code=404, detail=f"ไม่พบท่า {gloss} ในพจนานุกรม")
+    delete_personal_examples(gloss)
+    return PersonalSignResponse(gloss=gloss, count=0)
+
+
+@router.post("/thsl-to-thai/test-clips", response_model=TestClipResponse)
+def save_test_clip(video: UploadFile = File(...), label: str = Form(...)) -> TestClipResponse:
+    """Keep a camera recording + the words the user actually signed, for
+    measuring recognition accuracy (see eval_thsl_clips.py)."""
+    words = label.split()
+    if not words or len(label) > 300:
+        raise HTTPException(status_code=400, detail="กรุณาพิมพ์คำที่ทำท่า (ไม่เกิน 300 ตัวอักษร)")
+    with saved_upload(video) as tmp_path:
+        clip_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
+        os.makedirs(TEST_CLIPS_DIR, exist_ok=True)
+        video_name = clip_id + os.path.splitext(tmp_path)[1]
+        shutil.move(tmp_path, os.path.join(TEST_CLIPS_DIR, video_name))
+    with open(os.path.join(TEST_CLIPS_DIR, clip_id + ".json"), "w", encoding="utf8") as fh:
+        json.dump({"video": video_name, "label": label.strip(), "words": words}, fh, ensure_ascii=False)
+    return TestClipResponse(id=clip_id, words=words)

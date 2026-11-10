@@ -9,7 +9,9 @@ pydantic==2.7.4
 # ==============================
 # Thai2ThSL / Machine Learning
 # ==============================
-tensorflow==2.15.0.post1
+# 2.15.0.post1 is published for Linux only; macOS uses 2.15.0
+tensorflow==2.15.0.post1; sys_platform == "linux"
+tensorflow==2.15.0; sys_platform != "linux"
 keras==2.15.0
 numpy==1.26.4
 pandas==2.2.3
