@@ -10,7 +10,7 @@ NO_DATA = DROPPED
 def is_pronoun_pom(tokens, i):
     prev = tokens[i - 1] if i > 0 else ""
     nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
-    return nxt not in HAIR_WORDS and prev not in HAIR_VERBS
+    return nxt not in HAIR_WORDS and nxt != "ของ" and prev not in HAIR_VERBS
 
 
 def normalize_pronouns(text, engine):

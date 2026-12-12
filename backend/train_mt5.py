@@ -10,7 +10,7 @@ OUT = "models/thai2gloss-mt5"
 def thai(s):  return re.sub(r"\s+", "", s)                    # drop deepcut spaces
 def gloss(s): return s.replace("[start]", "").replace("[end]", "").strip()
 
-pairs = pd.read_csv("datasets/deepcut.csv").values.tolist()
+pairs = pd.read_csv("datasets/deepcut_dedup.csv").values.tolist()
 random.Random(10).shuffle(pairs)
 n_val = int(0.1 * len(pairs)); n_train = len(pairs) - 2 * n_val
 split = {"train": pairs[:n_train], "val": pairs[n_train:n_train + n_val]}

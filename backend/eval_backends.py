@@ -6,7 +6,7 @@ def norm(g):  # compare "แขก(2)" with "แขก2", "จ.ภูเก็�
     return re.sub(r"[()./]", "", g)
 
 def load_split():
-    pairs = pd.read_csv("datasets/deepcut.csv").values.tolist()
+    pairs = pd.read_csv("datasets/deepcut_dedup.csv").values.tolist()
     random.Random(10).shuffle(pairs)                 # same as thai2thsl.py
     n_val = int(0.1 * len(pairs))
     n_train = len(pairs) - 2 * n_val

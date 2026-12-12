@@ -61,7 +61,7 @@ def main():
     if a.n and a.n < len(test):
         test = random.Random(a.seed).sample(test, a.n)
     train_tokens = {t for p in train for t in p[0].split()}
-    vocab = {g for p in train + val + test for g in gloss_clean(p[1]).split()}
+    vocab = {g for p in train for g in gloss_clean(p[1]).split()}
     json.dump({**vars(a), "n_test_used": len(test), "n_train": len(train)},
               open(os.path.join(out_dir, "config.json"), "w"), indent=2)
     log.info("Testing %d sentences, backends=%s", len(test), a.backends)
