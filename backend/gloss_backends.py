@@ -18,7 +18,7 @@ def mt5_glosses(text, beams=5):
     with torch.no_grad():
         outs = model.generate(**enc, num_beams=beams, num_return_sequences=beams,
                               max_new_tokens=48)
-    cands = [tok.decode(o, skip_special_tokens=True).split() for o in outs]
+    cands = [tok.decode(o, skip_special_tokens=True).replace("\u0e4d\u0e32", "\u0e33").split() for o in outs]
     for c in cands:
         if c and all(g in VOCAB for g in c):
             return c, True
