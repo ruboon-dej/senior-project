@@ -71,8 +71,10 @@ def main():
     for backend in a.backends:
         gloss_backends.BACKEND = backend
         log.info("=== backend: %s ===", backend)
-        rows = []
-        for k, (thai, thsl) in enumerate(test, 1):
+        prev = os.getenv("RESUME")
+        rows = pd.read_csv(prev, encoding="utf-8-sig").fillna("").to_dict("records") if prev else []
+        assert all(r["thai"] == thai_raw(t[0]) for r, t in zip(rows, test))
+        for k, (thai, thsl) in enumerate(test[len(rows):], len(rows) + 1):
             ref = gloss_clean(thsl).split()
             ref_n = [norm(g) for g in ref]
             err, hyp = "", []
