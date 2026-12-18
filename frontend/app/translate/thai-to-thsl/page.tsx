@@ -6,6 +6,19 @@ import { useSearchParams } from "next/navigation";
 import { translateThaiToThSL, ApiError } from "@/lib/api";
 import AttachFileModal from "@/components/AttachFileModal";
 
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult:
+    | ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void)
+    | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
 function ThaiToThSLPageInner() {
   const searchParams = useSearchParams();
   const characterId = searchParams.get("character");
@@ -18,6 +31,7 @@ function ThaiToThSLPageInner() {
   const [isRecording, setIsRecording] = useState(false);
   const [showAttachModal, setShowAttachModal] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   async function runTranslation(text: string) {
     if (!text.trim()) {
@@ -49,10 +63,63 @@ function ThaiToThSLPageInner() {
   }
 
   function handleMicClick() {
-    // Placeholder for Web Speech API integration.
-    // Real implementation: use SpeechRecognition (browser) and feed the
-    // transcript into handleChange().
-    setIsRecording((prev) => !prev);
+    if (isRecording) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+    if (!Ctor) {
+      setError("Speech recognition is not supported in this browser. Use Chrome.");
+      return;
+    }
+    const recognition = new Ctor();
+    recognition.lang = "th-TH";
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    const base = inputText;
+    recognition.onresult = (e) => {
+      const transcript = Array.from(e.results)
+        .map((r) => r[0].transcript)
+        .join("");
+      handleChange(base + transcript);
+    };
+    recognition.onerror = (e) => {
+      setError(
+        e.error === "not-allowed"
+          ? "Microphone permission was denied."
+          : `Speech recognition error: ${e.error}`
+      );
+      setIsRecording(false);
+    };
+    recognition.onend = () => {
+      setIsRecording(false);
+      recognitionRef.current = null;
+    };
+    recognitionRef.current = recognition;
+    setError(null);
+    setIsRecording(true);
+    recognition.start();
+  }
+
+  function handleSpeak() {
+    if (!inputText.trim() || !("speechSynthesis" in window)) return;
+    const synth = window.speechSynthesis;
+    const voices = synth.getVoices();
+    if (
+      voices.length > 0 &&
+      !voices.some((v) => v.lang.toLowerCase().startsWith("th"))
+    ) {
+      setError("No Thai voice is installed on this device.");
+      return;
+    }
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(inputText);
+    utterance.lang = "th-TH";
+    synth.speak(utterance);
   }
 
   function handlePdfSelected(file: File) {
@@ -144,10 +211,11 @@ function ThaiToThSLPageInner() {
             <span className="text-xs text-gray-400">
               {glosses.length > 0
                 ? `Glosses: ${glosses.join(" · ")}`
-                : "Speaker plays generated audio (if available)"}
+                : "Speaker reads the Thai text aloud"}
             </span>
             <button
-              title="Play audio"
+              onClick={handleSpeak}
+              title="Read the Thai text aloud"
               className="w-9 h-9 rounded-full flex items-center justify-center border bg-gray-50 text-gray-500 hover:bg-gray-100"
             >
               🔊
@@ -158,8 +226,7 @@ function ThaiToThSLPageInner() {
 
       {error && (
         <p className="mt-4 text-sm text-red-500">
-          {error} — showing UI only; connect the backend to enable real
-          translation.
+          {error}
         </p>
       )}
 
