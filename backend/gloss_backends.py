@@ -1,5 +1,5 @@
 import os, re
-BACKEND = os.getenv("GLOSS_BACKEND", "transformer")
+BACKEND = os.getenv("GLOSS_BACKEND", "mt5")
 _mt5 = None
 
 def _load_mt5():
