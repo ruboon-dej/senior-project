@@ -2,6 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import Modal from "./Modal";
+import SkeletonOverlay from "./SkeletonOverlay";
+
+/** Recordings longer than this are stopped automatically (backend limit). */
+const MAX_RECORD_SECONDS = 15;
+
+/** Safari only records MP4; Chrome/Firefox record WebM. */
+function pickMimeType(): string {
+  const types = ["video/webm;codecs=vp8", "video/webm", "video/mp4"];
+  return types.find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
+}
 
 interface CameraCaptureModalProps {
   open: boolean;
@@ -18,6 +28,8 @@ export default function CameraCaptureModal({
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [elapsed, setElapsed] = useState(0);
 
   const [status, setStatus] = useState<
     "starting" | "ready" | "recording" | "denied"
@@ -44,6 +56,7 @@ export default function CameraCaptureModal({
 
     return () => {
       cancelled = true;
+      stopTimer();
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
@@ -52,27 +65,46 @@ export default function CameraCaptureModal({
   function startRecording() {
     if (!streamRef.current) return;
     chunksRef.current = [];
-    const recorder = new MediaRecorder(streamRef.current, {
-      mimeType: "video/webm",
-    });
+    const mimeType = pickMimeType();
+    const recorder = new MediaRecorder(
+      streamRef.current,
+      mimeType ? { mimeType } : undefined
+    );
     recorder.ondataavailable = (e) => {
       if (e.data.size > 0) chunksRef.current.push(e.data);
     };
     recorder.onstop = () => {
-      const blob = new Blob(chunksRef.current, { type: "video/webm" });
+      const blob = new Blob(chunksRef.current, {
+        type: recorder.mimeType || mimeType || "video/webm",
+      });
       onCapture(blob);
       handleClose();
     };
     recorder.start();
     recorderRef.current = recorder;
     setStatus("recording");
+
+    const startedAt = Date.now();
+    setElapsed(0);
+    timerRef.current = setInterval(() => {
+      const seconds = (Date.now() - startedAt) / 1000;
+      setElapsed(Math.floor(seconds));
+      if (seconds >= MAX_RECORD_SECONDS) stopRecording();
+    }, 250);
+  }
+
+  function stopTimer() {
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = null;
   }
 
   function stopRecording() {
-    recorderRef.current?.stop();
+    stopTimer();
+    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
   }
 
   function handleClose() {
+    stopTimer();
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     onClose();
@@ -103,15 +135,26 @@ export default function CameraCaptureModal({
           autoPlay
           playsInline
           muted
-          className={`w-full h-full object-contain ${
+          // Mirrored preview only; the recording itself is not flipped.
+          className={`absolute inset-0 w-full h-full object-contain -scale-x-100 ${
             status === "ready" || status === "recording" ? "block" : "hidden"
           }`}
+        />
+        <SkeletonOverlay
+          videoRef={videoRef}
+          active={status === "ready" || status === "recording"}
         />
         {status === "recording" && (
           <span className="absolute top-4 right-4 flex items-center gap-2 text-white text-xs bg-red-500/80 px-2 py-1 rounded-full">
             <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
-            Recording
+            Recording {elapsed}s / {MAX_RECORD_SECONDS}s
           </span>
+        )}
+        {(status === "ready" || status === "recording") && (
+          <p className="absolute bottom-4 left-1/2 -translate-x-1/2 w-[90%] max-w-md text-center text-white text-xs bg-black/60 px-3 py-2 rounded-xl">
+            Keep your shoulders and both hands in view. Lower your hands
+            briefly between signs.
+          </p>
         )}
       </div>
 

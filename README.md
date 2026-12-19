@@ -88,11 +88,72 @@ Visit `http://localhost:3000`.
 
 - `POST /api/translate/thai-to-thsl` — splits the input text into words as
   fake "glosses" and always returns the same sample video URL.
-- `POST /api/translate/thsl-to-thai` — reads the uploaded video (to prove
-  the upload works) but always returns the same placeholder Thai sentence.
-- The microphone button on the Thai→ThSL page and the camera-record button
-  on the ThSL→Thai page are visual placeholders (not wired to the Web
-  Speech API / MediaRecorder yet).
+- The microphone button on the Thai→ThSL page is a visual placeholder (not
+  wired to the Web Speech API yet).
+
+## ThSL → Thai (camera / video recognition)
+
+`POST /api/translate/thsl-to-thai` (multipart field `video`, WebM/MP4/MOV,
+max 20 s) is implemented in `backend/thsl2thai.py`:
+
+1. The video is sampled at ~15 fps and run through MediaPipe Holistic
+   (`pose_format.utils.holistic.load_holistic`) — the same extractor used to
+   build `backend/e-tsl-pose/`.
+2. Arm and hand landmarks are normalized by shoulder position/width; missed
+   hand detections are interpolated and lowered (resting) hands are mapped to
+   a fixed value, so close webcam framing does not hurt matching.
+3. The video is split into signs wherever both hands drop to rest; each sign
+   is matched against all 2,058 dictionary poses with DTW (one-shot template
+   matching; mirrored matching also covers left-handed signers).
+4. The response holds the Thai text, the per-sign top-5 candidates with
+   relative scores, English meanings, links to the dictionary video, and
+   warnings for low-confidence signs.
+
+The first request builds a template cache at
+`backend/models/thsl_templates.npz` (a few seconds; rebuilt automatically when
+the pose files or feature version change). Signers should keep shoulders and
+both hands in view and lower their hands briefly between signs. Thai output is
+the recognized words in signing order (no ThSL→Thai grammar reordering yet).
+
+**Local data (gitignored, copy from the team drive):**
+
+- `backend/words/` — e-TSL source videos + `metadata.json` per word. Used for
+  Thai/English names and the "dictionary reference" video (`/reference/...`).
+  Optional: recognition works without it.
+- `backend/test_clips/` — created by "Save as test clip" on the ThSL→Thai page.
+
+**Live skeleton overlay:** the camera view draws MediaPipe's face, body, arm,
+hand and finger landmarks in real time (in the browser, `@mediapipe/tasks-vision`).
+Its runtime and model are self-hosted — run once after `npm install`:
+
+```bash
+cd frontend
+npm run setup:mediapipe   # -> public/mediapipe/ (wasm + holistic_landmarker.task)
+```
+
+**Measuring accuracy on real signing:** record on the ThSL→Thai page, type the
+words you actually signed under "Save as test clip", then:
+
+```bash
+cd backend && python eval_thsl_clips.py   # sign count, exact match, top-1/top-5, WER
+```
+
+**Teach mode (personal examples):** `/translate/thsl-to-thai/teach` lets a
+signer record their own example of any dictionary sign. Examples are stored as
+landmarks in `backend/personal_signs/` (gitignored) and matched alongside the
+e-TSL templates.
+
+**Measured accuracy** (all 2,058 signs possible):
+
+| Test | Top-1 | Top-5 |
+|---|---|---|
+| e-TSL videos, webcam-style crops (same signers as the dictionary) | 93–97% | 96–99% |
+| Another signer, TSL-51 test split, dictionary only | 19.5% | 35.0% |
+| Same, after teaching 1 example per word | 93.0% | 96.4% |
+
+Teaching half of the words leaves the untaught half unchanged (17.3% top-1).
+Reproduce the TSL-51 rows with `cd backend && python eval_tsl51.py` (needs
+`backend/datasets/tsl51/`, see `docs/thsl-datasets.md`).
 
 ## What to build next
 
@@ -100,8 +161,7 @@ Visit `http://localhost:3000`.
    into your Thai2ThSL / ThSL2Thai pipelines.
 2. Decide how generated videos are served (e.g. save to disk / object
    storage and return a URL, or stream bytes directly).
-3. Wire up the microphone button (Web Speech API) and the record button
-   (MediaRecorder API) on the frontend.
+3. Wire up the microphone button (Web Speech API) on the frontend.
 4. If you want the "select desired gloss/symbol" disambiguation step from
    your sketch (for ambiguous words), that would slot in as a step between
    submitting text and playing the video — happy to help design that when
