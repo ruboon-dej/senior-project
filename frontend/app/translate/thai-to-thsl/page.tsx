@@ -32,6 +32,7 @@ function ThaiToThSLPageInner() {
   const [showAttachModal, setShowAttachModal] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   async function runTranslation(text: string) {
     if (!text.trim()) {
@@ -105,7 +106,32 @@ function ThaiToThSLPageInner() {
     recognition.start();
   }
 
-  function handleSpeak() {
+  async function handleSpeak() {
+    const text = inputText.trim();
+    if (!text) return;
+    audioRef.current?.pause();
+    const base =
+      process.env.NEXT_PUBLIC_TTS_URL ??
+      `http://${window.location.hostname}:8001`;
+    try {
+      const res = await fetch(`${base}/tts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      if (!res.ok) throw new Error(`TTS ${res.status}`);
+      const url = URL.createObjectURL(await res.blob());
+      const audio = new Audio(url);
+      audio.onended = () => URL.revokeObjectURL(url);
+      audioRef.current = audio;
+      setError(null);
+      await audio.play();
+    } catch {
+      speakWithBrowser();
+    }
+  }
+
+  function speakWithBrowser() {
     if (!inputText.trim() || !("speechSynthesis" in window)) return;
     const synth = window.speechSynthesis;
     const voices = synth.getVoices();
