@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   translateThSLToThai,
   saveTestClip,
@@ -27,6 +27,7 @@ export default function ThSLToThaiPage() {
   const [error, setError] = useState<string | null>(null);
   const [showAttachModal, setShowAttachModal] = useState(false);
   const [showCameraModal, setShowCameraModal] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   async function handleVideo(file: File | Blob) {
     setPreviewUrl(URL.createObjectURL(file));
@@ -66,6 +67,47 @@ export default function ThSLToThaiPage() {
       );
     } finally {
       setIsSavingClip(false);
+    }
+  }
+
+  function speakWithBrowser(text: string) {
+    if (!("speechSynthesis" in window)) return;
+    const synth = window.speechSynthesis;
+    const voices = synth.getVoices();
+    if (
+      voices.length > 0 &&
+      !voices.some((v) => v.lang.toLowerCase().startsWith("th"))
+    ) {
+      setError("No Thai voice is installed on this device.");
+      return;
+    }
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "th-TH";
+    synth.speak(utterance);
+  }
+
+  async function handleSpeak(text: string) {
+    if (!text.trim()) return;
+    audioRef.current?.pause();
+    const base =
+      process.env.NEXT_PUBLIC_TTS_URL ??
+      `http://${window.location.hostname}:8001`;
+    try {
+      const res = await fetch(`${base}/tts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      if (!res.ok) throw new Error(`TTS ${res.status}`);
+      const url = URL.createObjectURL(await res.blob());
+      const audio = new Audio(url);
+      audio.onended = () => URL.revokeObjectURL(url);
+      audioRef.current = audio;
+      setError(null);
+      await audio.play();
+    } catch {
+      speakWithBrowser(text);
     }
   }
 
@@ -154,7 +196,16 @@ export default function ThSLToThaiPage() {
             )}
             {!isLoading && result && (
               <>
-                <p className="text-lg">{resultText}</p>
+                <div className="flex items-center justify-center gap-3">
+                  <p className="text-lg">{resultText}</p>
+                  <button
+                    onClick={() => handleSpeak(resultText ?? "")}
+                    title="Read the Thai text aloud"
+                    className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center border bg-white text-gray-500 hover:bg-gray-100"
+                  >
+                    🔊
+                  </button>
+                </div>
                 {result.confidence != null && (
                   <p className="text-xs text-gray-400">
                     Match score {Math.round(result.confidence * 100)}%

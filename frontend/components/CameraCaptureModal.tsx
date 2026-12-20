@@ -30,6 +30,7 @@ export default function CameraCaptureModal({
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [recordError, setRecordError] = useState<string | null>(null);
 
   const [status, setStatus] = useState<
     "starting" | "ready" | "recording" | "denied"
@@ -65,22 +66,51 @@ export default function CameraCaptureModal({
   function startRecording() {
     if (!streamRef.current) return;
     chunksRef.current = [];
-    const mimeType = pickMimeType();
-    const recorder = new MediaRecorder(
-      streamRef.current,
-      mimeType ? { mimeType } : undefined
-    );
-    recorder.ondataavailable = (e) => {
-      if (e.data.size > 0) chunksRef.current.push(e.data);
-    };
-    recorder.onstop = () => {
-      const blob = new Blob(chunksRef.current, {
-        type: recorder.mimeType || mimeType || "video/webm",
-      });
-      onCapture(blob);
-      handleClose();
-    };
-    recorder.start();
+    setRecordError(null);
+    const stream = streamRef.current;
+    const track = stream.getVideoTracks()[0];
+    if (
+      !track ||
+      track.readyState !== "live" ||
+      !videoRef.current ||
+      videoRef.current.videoWidth === 0
+    ) {
+      setRecordError(
+        "The camera is not sending video. Close other apps that use the camera, then reopen this window."
+      );
+      return;
+    }
+    let recorder: MediaRecorder | null = null;
+    const types = Array.from(new Set([pickMimeType(), "video/webm", ""]));
+    for (const type of types) {
+      try {
+        const candidate = new MediaRecorder(
+          stream,
+          type ? { mimeType: type } : undefined
+        );
+        candidate.ondataavailable = (e) => {
+          if (e.data.size > 0) chunksRef.current.push(e.data);
+        };
+        candidate.onstop = () => {
+          const blob = new Blob(chunksRef.current, {
+            type: candidate.mimeType || type || "video/webm",
+          });
+          onCapture(blob);
+          handleClose();
+        };
+        candidate.start();
+        recorder = candidate;
+        break;
+      } catch {
+        recorder = null;
+      }
+    }
+    if (!recorder) {
+      setRecordError(
+        "Recording is not supported with this camera or browser. Try attaching a video file instead."
+      );
+      return;
+    }
     recorderRef.current = recorder;
     setStatus("recording");
 
@@ -144,6 +174,11 @@ export default function CameraCaptureModal({
           videoRef={videoRef}
           active={status === "ready" || status === "recording"}
         />
+        {recordError && (
+          <p className="absolute top-14 left-1/2 -translate-x-1/2 w-[90%] max-w-md text-center text-white text-xs bg-red-600/90 px-3 py-2 rounded-xl">
+            {recordError}
+          </p>
+        )}
         {status === "recording" && (
           <span className="absolute top-4 right-4 flex items-center gap-2 text-white text-xs bg-red-500/80 px-2 py-1 rounded-full">
             <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
