@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Suspense, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { translateThaiToThSL, ApiError } from "@/lib/api";
+import { translateThaiToThSL, extractPdfText, ApiError } from "@/lib/api";
 import AttachFileModal from "@/components/AttachFileModal";
 
 interface SpeechRecognitionLike {
@@ -30,6 +30,7 @@ function ThaiToThSLPageInner() {
   const [error, setError] = useState<string | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [showAttachModal, setShowAttachModal] = useState(false);
+  const [pdfNote, setPdfNote] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -148,11 +149,22 @@ function ThaiToThSLPageInner() {
     synth.speak(utterance);
   }
 
-  function handlePdfSelected(file: File) {
-    // TODO: replace with a real call that extracts text from the PDF
-    // (e.g. send it to the backend and OCR/parse the written section).
-    const mockExtractedText = `(Extracted from "${file.name}" — mock text)`;
-    handleChange(mockExtractedText);
+  async function handlePdfSelected(file: File) {
+    setError(null);
+    setPdfNote(null);
+    try {
+      const { text, truncated } = await extractPdfText(file);
+      handleChange(text);
+      setPdfNote(
+        truncated
+          ? `Showing the first ${text.length} characters of "${file.name}". Edit the text above to translate a different part.`
+          : `Text read from "${file.name}".`
+      );
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Could not read the PDF."
+      );
+    }
   }
 
   return (
@@ -249,6 +261,8 @@ function ThaiToThSLPageInner() {
           </div>
         </div>
       </div>
+
+      {pdfNote && <p className="mt-4 text-sm text-gray-500">{pdfNote}</p>}
 
       {error && (
         <p className="mt-4 text-sm text-red-500">

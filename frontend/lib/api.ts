@@ -98,6 +98,29 @@ export async function translateThaiToThSL(
   return handleResponse<ThaiToThSLResult>(res);
 }
 
+export interface ExtractedPdfText {
+  text: string;
+  truncated: boolean;
+}
+
+/** PDF with a text layer -> the start of its text, ready for translation */
+export async function extractPdfText(file: File): Promise<ExtractedPdfText> {
+  const formData = new FormData();
+  formData.append("file", file, file.name);
+  const res = await fetch(`${API_BASE_URL}/api/translate/extract-pdf`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new ApiError(
+      body?.detail ?? `Request failed (${res.status})`,
+      res.status
+    );
+  }
+  return res.json() as Promise<ExtractedPdfText>;
+}
+
 function uploadName(file: File | Blob): string {
   // The backend picks the decoder from the file extension.
   if (file instanceof File) return file.name;
