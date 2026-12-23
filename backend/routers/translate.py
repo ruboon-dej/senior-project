@@ -213,6 +213,47 @@ def thsl_to_thai(request: Request, video: UploadFile = File(...)) -> ThSLToThaiR
     )
 
 
+PDF_MAX_BYTES = 10 * 1024 * 1024
+PDF_MAX_PAGES = 5
+PDF_MAX_CHARS = 300
+
+
+@router.post("/extract-pdf")
+async def extract_pdf(file: UploadFile = File(...)):
+    data = await file.read()
+    if len(data) > PDF_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="The PDF is larger than 10 MB.")
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        raise HTTPException(
+            status_code=503, detail="PDF reading is not installed on the server."
+        )
+    try:
+        import io
+
+        reader = PdfReader(io.BytesIO(data))
+        parts = []
+        for page in reader.pages[:PDF_MAX_PAGES]:
+            parts.append(page.extract_text() or "")
+            if sum(len(part) for part in parts) > PDF_MAX_CHARS * 4:
+                break
+    except Exception:
+        raise HTTPException(status_code=400, detail="Could not read this PDF.")
+    text = " ".join(" ".join(parts).split())
+    if not text:
+        raise HTTPException(
+            status_code=422,
+            detail="No text found in this PDF. Scanned PDFs are not supported.",
+        )
+    truncated = len(text) > PDF_MAX_CHARS
+    if truncated:
+        cut = text[:PDF_MAX_CHARS]
+        space = cut.rfind(" ")
+        text = cut[:space] if space > PDF_MAX_CHARS // 2 else cut
+    return {"text": text, "truncated": truncated}
+
+
 @router.get("/signs", response_model=List[SignEntry])
 def list_signs(request: Request) -> List[SignEntry]:
     """Every recognizable dictionary sign, with how many personal examples it has."""
