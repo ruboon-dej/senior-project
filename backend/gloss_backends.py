@@ -24,7 +24,7 @@ def mt5_glosses(text, beams=5):
             return c, True
     return cands[0].copy(), False
 
-def get_glosses(text):
+def translate_one(text):
     if BACKEND == "transformer":
         from thai2thsl import thai_to_tsl_glosses
         return list(thai_to_tsl_glosses(text, skip_unknown=True))
@@ -40,3 +40,21 @@ def get_glosses(text):
         return list(llm_glosses(text))
 
     return list(glosses)
+
+def split_text(text, min_len=10):
+    chunks = []
+    buf = ""
+    for part in re.split(r"[\s!?]+", text):
+        buf = f"{buf} {part}".strip()
+        if len(buf) >= min_len:
+            chunks.append(buf)
+            buf = ""
+    if buf:
+        if chunks:
+            chunks[-1] += " " + buf
+        else:
+            chunks.append(buf)
+    return chunks
+
+def get_glosses(text):
+    return [g for chunk in split_text(text) for g in translate_one(chunk)]

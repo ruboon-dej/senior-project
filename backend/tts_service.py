@@ -1,5 +1,6 @@
 import hashlib
 import os
+import textwrap
 import threading
 
 from fastapi import FastAPI, HTTPException
@@ -37,6 +38,33 @@ def get_engine():
     return engine
 
 
+def synth(text, filename):
+    import numpy as np
+    import soundfile as sf
+
+    parts = []
+    rates = []
+
+    def run(piece):
+        part = filename + ".part.wav"
+        try:
+            get_engine().tts(piece, filename=part)
+        except Exception as exc:
+            if "phonemes" not in str(exc) or len(piece) < 2:
+                raise
+            for sub in textwrap.wrap(piece, width=len(piece) // 2, break_on_hyphens=False):
+                run(sub)
+            return
+        data, rate = sf.read(part)
+        parts.append(data)
+        rates.append(rate)
+        os.remove(part)
+
+    for chunk in textwrap.wrap(text, width=150, break_on_hyphens=False):
+        run(chunk)
+    sf.write(filename, np.concatenate(parts), rates[0])
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "model": TTS_MODEL}
@@ -55,7 +83,7 @@ def tts(payload: TTSRequest):
         try:
             with lock:
                 tmp = path + ".tmp.wav"
-                get_engine().tts(text, filename=tmp)
+                synth(text, tmp)
                 os.replace(tmp, path)
         except Exception as exc:
             raise HTTPException(status_code=503, detail=f"Speech synthesis unavailable: {exc}")
