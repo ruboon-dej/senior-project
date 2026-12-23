@@ -16,3 +16,10 @@ fsspec[http]==2023.10.0
 sacrebleu==2.5.1
 scikit-learn==1.4.1.post1
 protobuf
+
+# TTS service
+fastapi==0.162.5
+pydantic==2.14.4
+PyThaiTTS==1.0.0
+soundfile==0.14.0
+uvicorn==0.54.0

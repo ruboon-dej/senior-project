@@ -61,3 +61,4 @@ protobuf==4.25.9
 # Spoken-to-Signed
 # ==============================
 git+https://github.com/ZurichNLP/spoken-to-signed-translation.git@6ba0f5469ea62ef925e92a92e7b747ce2da5a5d1
+pypdf==7.4.2
