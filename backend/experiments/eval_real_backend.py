@@ -15,5 +15,5 @@ for r in d.itertuples():
     rows.append({"thai": r.Thai_raw, "reference": r.ThSL, "prediction": " ".join(hyp),
                  "exact": int(ref == h), "wer": edit_distance(ref, h) / len(ref)})
 out = pd.DataFrame(rows)
-out.to_csv(f"experiments/real_{name}.csv", index=False, encoding="utf-8-sig")
+out.to_csv(f"experiments/results/real/{name}_real.csv", index=False, encoding="utf-8-sig")
 print(name, "exact", out.exact.mean(), "wer", out.wer.mean())

@@ -16,3 +16,5 @@ pose_review_*/
 gold_thsl_*.csv
 fair_gold_rows*.csv
 experiments/**/*.log
+
+archive/
